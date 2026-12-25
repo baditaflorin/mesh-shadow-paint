@@ -1,9 +1,9 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { MeshButton, MeshPresence, MeshStatusPill, MeshSurface } from "@baditaflorin/mesh-common";
 import type * as Y from "yjs";
 import { createRoomSync, type RoomSync } from "../sync/yjsRoom";
 import { maybeFetchTurnCredentials } from "../sync/iceConfig";
-import { hueForPeer, lightToneForHue, PALETTE_HUES } from "./palette";
+import { assignPlaces, hueAt, lightToneForHue, PALETTE_HUES, type Lamp } from "./palette";
 
 export type Role = "camera" | "lamp";
 
@@ -15,10 +15,12 @@ type Props = {
 };
 
 type StateMap = { rotationCounter?: number };
+/** What a phone says about itself; `place` is the color it holds in the palette, `since` when. */
+type Phone = { role: Role; ts: number; place?: number | null; since?: number };
 
 type ShadowMesh = {
   room: RoomSync;
-  phones: Y.Map<{ role: Role; ts: number }>;
+  phones: Y.Map<Phone>;
   state: Y.Map<StateMap>;
 };
 
@@ -72,6 +74,9 @@ export function Shadow({ roomId, role, peerId, onRoleChange }: Props) {
   const [mesh, setMesh] = useState<ShadowMesh | null>(null);
   const [rotation, setRotation] = useState(0);
   const [lampCount, setLampCount] = useState(0);
+  const mine = useRef<{ place: number | null; since: number }>({ place: null, since: 0 });
+  const [place, setPlace] = useState(0);
+  const [taken, setTaken] = useState<number[]>([]);
 
   // Room creation is gesture-gated and teardown destroys both the provider and
   // document. Keeping this effect side-effectful (rather than useMemo) makes
@@ -85,7 +90,7 @@ export function Shadow({ roomId, role, peerId, onRoleChange }: Props) {
     const room = createRoomSync(roomId);
     const next: ShadowMesh = {
       room,
-      phones: room.doc.getMap<{ role: Role; ts: number }>("phones"),
+      phones: room.doc.getMap<Phone>("phones"),
       state: room.doc.getMap<StateMap>("state"),
     };
     setMesh(next);
@@ -110,20 +115,33 @@ export function Shadow({ roomId, role, peerId, onRoleChange }: Props) {
   useEffect(() => {
     if (!mesh) return undefined;
     const publish = () => {
-      mesh.phones.set(peerId, { role, ts: Date.now() });
+      mesh.phones.set(peerId, { role, ts: Date.now(), ...mine.current });
     };
     const updateState = () => {
       const state = mesh.state.get("rotation") as StateMap | undefined;
       setRotation(state?.rotationCounter ?? 0);
 
       const freshAfter = Date.now() - 8_000;
-      let lamps = 0;
-      mesh.phones.forEach((value) => {
-        if (value.role === "lamp" && (value.ts ?? 0) >= freshAfter) lamps += 1;
+      const lamps: Lamp[] = [];
+      mesh.phones.forEach((value, id) => {
+        if (value.role !== "lamp" || (value.ts ?? 0) < freshAfter) return;
+        lamps.push({ id, place: value.place ?? null, since: value.since ?? 0 });
       });
-      setLampCount(lamps);
+      setLampCount(lamps.length);
+
+      const places = assignPlaces(lamps);
+      const myPlace = places.get(peerId);
+      setTaken([...places].filter(([id]) => id !== peerId).map(([, index]) => index));
+      if (myPlace === undefined) return;
+      setPlace(myPlace);
+      // Hold on to the color once it is given, so it stays when somebody else leaves.
+      if (myPlace !== mine.current.place) {
+        mine.current.place = myPlace;
+        publish();
+      }
     };
 
+    mine.current.since = Date.now();
     publish();
     updateState();
     const heartbeat = window.setInterval(publish, 1_500);
@@ -142,6 +160,11 @@ export function Shadow({ roomId, role, peerId, onRoleChange }: Props) {
       const current = mesh.state.get("rotation") as StateMap | undefined;
       mesh.state.set("rotation", { rotationCounter: (current?.rotationCounter ?? 0) + 1 });
     });
+  };
+
+  const choosePlace = (index: number) => {
+    mine.current = { place: index, since: Date.now() };
+    mesh?.phones.set(peerId, { role, ts: Date.now(), ...mine.current });
   };
 
   if (!armed) {
@@ -193,7 +216,7 @@ export function Shadow({ roomId, role, peerId, onRoleChange }: Props) {
             <p className="shadow-entry-helper" role="status">
               {role === "camera"
                 ? "Use the native camera after arming; this station stays low-light."
-                : "Your light receives a deterministic hue from the shared palette."}
+                : "Your light starts with the first free color. You can choose another."}
             </p>
           </MeshSurface>
 
@@ -208,7 +231,7 @@ export function Shadow({ roomId, role, peerId, onRoleChange }: Props) {
               <p className="shadow-eyebrow">Light map</p>
               <h2>Place panels around the edge of the frame.</h2>
               <p>
-                Every light gets a different angle and a shared color. Rotate the room palette when
+                Every light gets a different angle and its own color. Rotate the room palette when
                 the composition needs a new pass.
               </p>
             </div>
@@ -225,7 +248,7 @@ export function Shadow({ roomId, role, peerId, onRoleChange }: Props) {
     <footer className="shadow-stage-footer">
       <MeshPresence
         count={lampCount}
-        label="lighting panels in room"
+        label={pluralize(lampCount, "lighting panel in room", "lighting panels in room")}
         state={presenceState}
         announce="polite"
       />
@@ -279,9 +302,9 @@ export function Shadow({ roomId, role, peerId, onRoleChange }: Props) {
     );
   }
 
-  const hue = hueForPeer(peerId, rotation);
+  const hue = hueAt(place, rotation);
   const tone = lightToneForHue(hue);
-  const lightStyle = { "--shadow-hue": String(hue) } as CSSProperties;
+  const lightStyle = { "--shadow-hue": String(hue), "--shadow-ink": tone.ink } as CSSProperties;
 
   return (
     <main className="shadow-paint-page shadow-paint-live">
@@ -304,9 +327,29 @@ export function Shadow({ roomId, role, peerId, onRoleChange }: Props) {
         </header>
         <div className="shadow-light-core">
           <div className="shadow-light-readout">
-            <span>Assigned color</span>
+            <span>Your color</span>
             <strong>{tone.name}</strong>
             <small>{String(tone.hue).padStart(3, "0")}°</small>
+          </div>
+          <div className="shadow-colors" role="group" aria-label="Choose your color">
+            {PALETTE_HUES.map((_, index) => {
+              const option = lightToneForHue(hueAt(index, rotation));
+              const isMine = index === place;
+              const isTaken = !isMine && taken.includes(index);
+              return (
+                <button
+                  key={index}
+                  type="button"
+                  style={{ background: `hsl(${option.hue} 100% 50%)`, color: option.ink }}
+                  aria-pressed={isMine}
+                  disabled={!mesh || isTaken}
+                  onClick={() => choosePlace(index)}
+                >
+                  {option.name}
+                  {isTaken ? <small>taken</small> : isMine ? <small>yours</small> : null}
+                </button>
+              );
+            })}
           </div>
           <div className="shadow-light-direction">
             <span>{tone.direction}</span>

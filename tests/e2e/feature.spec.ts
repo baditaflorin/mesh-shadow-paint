@@ -7,41 +7,6 @@ const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.ur
 };
 const storagePrefix = pkg.name;
 
-const PALETTE_HUES = [0, 45, 90, 135, 180, 225, 270, 315];
-
-function hashPeerId(peerId: string): number {
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < peerId.length; index += 1) {
-    hash ^= peerId.charCodeAt(index);
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-  }
-  return hash >>> 0;
-}
-
-function hueForPeer(peerId: string, rotationCounter: number): number {
-  const index = (hashPeerId(peerId) + rotationCounter) % PALETTE_HUES.length;
-  return PALETTE_HUES[index]!;
-}
-
-function hslToRgb(hue: number, saturation: number, lightness: number): string {
-  const s = saturation / 100;
-  const l = lightness / 100;
-  const chroma = (1 - Math.abs(2 * l - 1)) * s;
-  const secondary = chroma * (1 - Math.abs(((hue / 60) % 2) - 1));
-  const match = l - chroma / 2;
-  let red = 0;
-  let green = 0;
-  let blue = 0;
-  if (hue < 60) [red, green, blue] = [chroma, secondary, 0];
-  else if (hue < 120) [red, green, blue] = [secondary, chroma, 0];
-  else if (hue < 180) [red, green, blue] = [0, chroma, secondary];
-  else if (hue < 240) [red, green, blue] = [0, secondary, chroma];
-  else if (hue < 300) [red, green, blue] = [secondary, 0, chroma];
-  else [red, green, blue] = [chroma, 0, secondary];
-  const toRgb = (channel: number) => Math.round((channel + match) * 255);
-  return `rgb(${toRgb(red)}, ${toRgb(green)}, ${toRgb(blue)})`;
-}
-
 async function closeInitiallyOpenSettings(page: Page): Promise<void> {
   const settings = page.getByRole("dialog", { name: "Settings" });
   if (!(await settings.isVisible().catch(() => false))) return;
@@ -51,45 +16,50 @@ async function closeInitiallyOpenSettings(page: Page): Promise<void> {
   await expect(settings).toBeHidden();
 }
 
-test("one peer rotates the actual shared palette seen by another light panel", async ({
+test("two light panels never share a color, can choose one, and rotate together", async ({
   browser,
   baseURL,
 }) => {
   const { a, b, cleanup } = await openTwoPeers(browser, baseURL ?? "", { storagePrefix });
   try {
-    const peerId = "e2e-shadow-light";
-    await Promise.all([closeInitiallyOpenSettings(a), closeInitiallyOpenSettings(b)]);
-    await Promise.all(
-      [a, b].map((page) =>
-        page.evaluate(([prefix, id]) => localStorage.setItem(`${prefix}:peerId`, id), [
-          storagePrefix,
-          peerId,
-        ] as const),
-      ),
-    );
-    await Promise.all([a.reload(), b.reload()]);
-    await Promise.all([closeInitiallyOpenSettings(a), closeInitiallyOpenSettings(b)]);
+    // Both pages share one storage: give each phone an id of its own.
+    for (const [page, id] of [
+      [a, "e2e-light-a"],
+      [b, "e2e-light-b"],
+    ] as const) {
+      await closeInitiallyOpenSettings(page);
+      await page.evaluate(([prefix, value]) => localStorage.setItem(`${prefix}:peerId`, value), [
+        storagePrefix,
+        id,
+      ] as const);
+      await page.reload();
+      await closeInitiallyOpenSettings(page);
+    }
+    const colorOf = (page: Page) => page.locator(".shadow-light-readout strong");
+    const swatch = (page: Page, name: string) =>
+      page
+        .getByRole("group", { name: "Choose your color" })
+        .getByRole("button", { name: new RegExp(`^${name}`) });
 
+    // The first phone is red, the next one gets the first free color.
     await a.getByRole("button", { name: "Arm light panel" }).click();
+    await expect(colorOf(a)).toHaveText("Red");
     await b.getByRole("button", { name: "Arm light panel" }).click();
+    await expect(colorOf(b)).toHaveText("Green");
+    await expect(b.locator(".shadow-light-stage")).toHaveCSS("background-color", "rgb(0, 255, 0)");
+    await expect(swatch(b, "Red")).toBeDisabled();
 
-    const hue0 = hueForPeer(peerId, 0);
-    await expect(a.getByText(`${String(hue0).padStart(3, "0")}°`, { exact: true })).toBeVisible();
-    await expect(b.getByText(`${String(hue0).padStart(3, "0")}°`, { exact: true })).toBeVisible();
-    await expect(b.locator(".shadow-light-stage")).toHaveCSS(
-      "background-color",
-      hslToRgb(hue0, 95, 55),
-    );
+    // One tap chooses another color, and the other phone sees that it is taken.
+    await swatch(b, "Blue").click();
+    await expect(colorOf(b)).toHaveText("Blue");
+    await expect(b.locator(".shadow-light-stage")).toHaveCSS("background-color", "rgb(0, 0, 255)");
+    await expect(swatch(a, "Blue")).toBeDisabled();
+    await expect(swatch(a, "Green")).toBeEnabled();
 
+    // Rotating moves everybody on by one color.
     await a.getByRole("button", { name: "Rotate lighting palette" }).click();
-
-    const hue1 = hueForPeer(peerId, 1);
-    expect(hue1).not.toBe(hue0);
-    await expect(b.getByText(`${String(hue1).padStart(3, "0")}°`, { exact: true })).toBeVisible();
-    await expect(b.locator(".shadow-light-stage")).toHaveCSS(
-      "background-color",
-      hslToRgb(hue1, 95, 55),
-    );
+    await expect(colorOf(a)).toHaveText("Green");
+    await expect(colorOf(b)).toHaveText("Amber");
   } finally {
     await cleanup();
   }
@@ -113,10 +83,10 @@ test("the camera station sees a light panel arrive through the mesh", async ({
     await closeInitiallyOpenSettings(b);
     await b.getByRole("button", { name: "Arm light panel" }).click();
 
-    await expect(a.getByText(/1 lighting panel in room/i)).toBeVisible();
+    // Once in the pill at the top and once in the count at the bottom.
     await expect(
-      a.getByRole("status").filter({ hasText: /1 lighting panels in room/i }),
-    ).toBeVisible();
+      a.getByRole("status").filter({ hasText: /1 lighting panel in room/i }),
+    ).toHaveCount(2);
   } finally {
     await cleanup();
   }

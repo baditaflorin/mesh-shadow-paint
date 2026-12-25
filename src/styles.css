@@ -479,51 +479,29 @@ input {
 .shadow-light-stage {
   position: relative;
   border-color: rgb(255 255 255 / 22%);
-  background-color: hsl(var(--shadow-hue) 95% 55%);
-  color: #f8fbfb;
+  background-color: hsl(var(--shadow-hue) 100% 50%);
+  color: var(--shadow-ink, #fff);
   box-shadow:
     inset 0 0 0 1px rgb(255 255 255 / 10%),
     0 1.5rem 4rem rgb(0 0 0 / 32%);
 }
 
-.shadow-light-stage::before,
-.shadow-light-stage::after {
-  position: absolute;
-  inset: 0;
-  content: "";
-  pointer-events: none;
-}
-
-.shadow-light-stage::before {
-  background:
-    radial-gradient(circle at 74% 14%, rgb(255 255 255 / 28%), transparent 24%),
-    linear-gradient(145deg, rgb(0 0 0 / 8%), transparent 45%, rgb(0 0 0 / 18%));
-}
-
-.shadow-light-stage::after {
-  inset: 1rem;
-  border: 1px solid rgb(255 255 255 / 29%);
-  border-radius: calc(var(--mesh-radius-lg, 1.25rem) - 0.4rem);
-}
-
+/* No gloss over the panel: red has to be only red, so that three phones can make white. */
 .shadow-light-stage > * {
   position: relative;
   z-index: 1;
 }
 
-.shadow-light-stage .shadow-eyebrow {
-  color: rgb(255 255 255 / 80%);
-}
-
+.shadow-light-stage .shadow-eyebrow,
 .shadow-light-stage h1,
 .shadow-light-stage h2 {
-  color: #fff;
+  color: inherit;
 }
 
 .shadow-light-stage .mesh-status-pill,
 .shadow-light-stage .mesh-presence {
   border-color: rgb(255 255 255 / 31%);
-  background: rgb(3 11 16 / 41%);
+  background: rgb(3 11 16 / 68%);
   color: #fff;
   backdrop-filter: blur(10px);
 }
@@ -531,13 +509,9 @@ input {
 .shadow-light-stage .mesh-button-secondary,
 .shadow-light-stage .mesh-button-quiet {
   border-color: rgb(255 255 255 / 33%);
-  background: rgb(3 11 16 / 42%);
+  background: rgb(3 11 16 / 68%);
   color: #fff;
   backdrop-filter: blur(10px);
-}
-
-.shadow-light-stage .mesh-button-quiet {
-  background: transparent;
 }
 
 .shadow-light-stage .shadow-stage-footer {
@@ -566,7 +540,6 @@ input {
 .shadow-light-readout span,
 .shadow-light-readout small,
 .shadow-light-direction span {
-  color: rgb(255 255 255 / 83%);
   font-size: 0.73rem;
   font-weight: 760;
   letter-spacing: 0.13em;
@@ -578,7 +551,6 @@ input {
   font-weight: 790;
   letter-spacing: -0.085em;
   line-height: 0.78;
-  text-shadow: 0 0.2rem 1.4rem rgb(0 0 0 / 18%);
 }
 
 .shadow-light-readout small {
@@ -591,8 +563,47 @@ input {
   padding: 1rem 1.1rem;
   border: 1px solid rgb(255 255 255 / 27%);
   border-radius: 1rem;
-  background: rgb(3 11 16 / 43%);
-  backdrop-filter: blur(12px);
+  background: rgb(3 11 16 / 68%);
+  color: #fff;
+}
+
+.shadow-colors {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-row: 2;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.4rem;
+  padding: 0.5rem;
+  border-radius: 1rem;
+  background: #000;
+}
+
+.shadow-colors button {
+  display: grid;
+  min-height: 2.9rem;
+  align-content: center;
+  padding: 0.2rem;
+  border: 0;
+  border-radius: 0.6rem;
+  cursor: pointer;
+  font-size: 0.8rem;
+  font-weight: 720;
+  line-height: 1.15;
+}
+
+.shadow-colors button[aria-pressed="true"] {
+  outline: 3px solid #fff;
+  outline-offset: -5px;
+}
+
+.shadow-colors button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.shadow-colors small {
+  font-size: 0.68rem;
+  font-weight: 600;
 }
 
 .shadow-light-direction p {
@@ -747,7 +758,12 @@ input {
   }
 
   .shadow-stage-card {
+    height: auto;
     min-height: 100%;
+  }
+
+  .shadow-colors {
+    grid-row: auto;
   }
 
   .shadow-stage-footer,

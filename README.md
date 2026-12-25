@@ -9,7 +9,7 @@
 
 **Live:** [baditaflorin.github.io/mesh-shadow-paint](https://baditaflorin.github.io/mesh-shadow-paint/)
 
-Shadow Paint is a browser-local coordination tool for a practical physical setup. One device becomes a **camera station** and stays low-light beside the native camera. Every other device becomes a **light panel** with a deterministic hue from the same shared palette. No photos, camera stream, or media leave the device.
+Shadow Paint is a browser-local coordination tool for a practical physical setup. One device becomes a **camera station** and stays low-light beside the native camera. Every other device becomes a **light panel** with a color of its own. No photos, camera stream, or media leave the device.
 
 ## Make a lighting setup
 
@@ -17,22 +17,25 @@ Shadow Paint is a browser-local coordination tool for a practical physical setup
 2. Choose **Camera station** for the device beside the real camera.
 3. Choose **Light panel** for the devices around the subject, then arm them.
 4. Aim each panel from a different edge of the frame.
-5. Use **Rotate lighting palette** on any armed device for a new shared pass.
+5. Each panel starts with the first free color: red, green, blue, then five more. Tap another free color to change it; the colors of the other phones are marked as taken.
+6. Use **Rotate lighting palette** on any armed device to move every panel on by one color.
+
+Red, green and blue are the full colors of the screen, so three phones in a dark room make white on a wall, and a hand in front of it throws colored shadows.
 
 The first view makes the device role and arm action explicit. The camera station never asks for a camera permission; it is a dark, live presence monitor. Light panels are intentionally bright, because they are the physical output.
 
 ## What synchronizes
 
-- A Yjs document over y-webrtc carries device roles and a shared `rotationCounter`.
-- Each persistent local `peerId` maps to a stable hue: `(hash(peerId) + rotationCounter) mod 8`.
+- A Yjs document over y-webrtc carries each device's role, its place in the palette and since when it has it, and a shared `rotationCounter`.
+- The hue of a panel is `palette[(place + rotationCounter) mod 8]`. If two phones want the same place, the one that had it first keeps it and the other gets the first free one.
 - A role heartbeat provides the honest count of fresh light panels in the room.
 - Rotating the palette increments the CRDT counter, so every panel recomputes at once without an elected host or clock sync.
 
-The fixed palette is `0°, 45°, 90°, 135°, 180°, 225°, 270°, 315°`. Human labels such as Amber, Cyan, and Cobalt only describe that deterministic state; they do not add a second source of truth.
+The palette, in this order: `0°, 120°, 240°, 45°, 180°, 315°, 90°, 270°`.
 
 ## Privacy and security
 
-Shadow Paint has no application backend, account system, media upload, or camera/microphone access. The shared payload is limited to role, timestamp, palette rotation, and a local device identifier used to choose a hue.
+Shadow Paint has no application backend, account system, media upload, or camera/microphone access. The shared payload is limited to role, timestamps, the chosen color, palette rotation, and a local device identifier.
 
 - [Privacy notes](docs/privacy.md)
 - [Security policy](SECURITY.md)
@@ -60,7 +63,7 @@ npm run smoke
 npm run audit:security
 ```
 
-The browser suite includes a real two-peer palette rotation, camera-to-light presence, keyboard role selection, and first-viewport contracts at `390×844` and `1141×602`.
+The browser suite includes two real peers that get, choose and rotate their colors, camera-to-light presence, keyboard role selection, and first-viewport contracts at `390×844` and `1141×602`.
 
 ## Architecture
 
@@ -71,7 +74,7 @@ The browser suite includes a real two-peer palette rotation, camera-to-light pre
 ## Design records
 
 - [0001 — Deployment mode](docs/adr/0001-deployment-mode.md)
-- [0002 — Deterministic color assignment](docs/adr/0002-deterministic-color-assignment.md)
+- [0002 — Deterministic color assignment](docs/adr/0002-deterministic-color-assignment.md) (the first version; since then a phone gets the first free color and can choose)
 - [0003 — No clock sync needed](docs/adr/0003-no-clock-sync.md)
 - [0010 — GitHub Pages publishing](docs/adr/0010-pages-publishing.md)
 
