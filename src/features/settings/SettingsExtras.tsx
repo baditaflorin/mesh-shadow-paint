@@ -32,7 +32,8 @@ export function SettingsExtras({ role, onRoleChange, peerId }: Props) {
       </label>
 
       <p className="mesh-settings-help">
-        A camera station keeps its panel dark. A light panel takes one synchronized hue.
+        A camera station keeps its panel dark. A light panel shows one color; tap another free color
+        to change it.
       </p>
       <p className="mesh-settings-help">
         Rotate the shared palette from the studio once your devices are armed.
